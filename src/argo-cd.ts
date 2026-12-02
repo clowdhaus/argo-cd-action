@@ -1,13 +1,14 @@
+import {createHash} from 'node:crypto';
+import {promises as fs} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as core from '@actions/core';
 import * as exec from '@actions/exec';
 import * as tc from '@actions/tool-cache';
-import {createActionAuth} from '@octokit/auth-action';
-import {Octokit} from '@octokit/rest';
 
-import {createHash} from 'crypto';
-import {promises as fs} from 'fs';
-import os from 'os';
-import path from 'path';
+interface Release {
+  assets: {name: string; browser_download_url: string}[];
+}
 
 const PLATFORM = process.platform;
 const CPU_ARCH = os.arch();
@@ -79,10 +80,7 @@ export default class ArgoCD {
     return `argocd-${PLATFORM}-${arch}`;
   }
 
-  static async downloadFromUrl(
-    url: string,
-    version: string,
-  ): Promise<ArgoCD> {
+  static async downloadFromUrl(url: string, version: string): Promise<ArgoCD> {
     if (!url.startsWith('https://')) {
       throw new Error(
         `Invalid download URL: "${url}". Only HTTPS URLs are allowed.`,
@@ -97,19 +95,12 @@ export default class ArgoCD {
 
   static async downloadFromGitHub(version: string): Promise<ArgoCD> {
     const executable = ArgoCD.getExecutableName();
-    const octokit = ArgoCD.createOctokit();
 
     // Single API call to fetch the release
-    const release = await octokit.repos.getReleaseByTag({
-      owner: 'argoproj',
-      repo: 'argo-cd',
-      tag: `v${version}`,
-    });
+    const release = await ArgoCD.getRelease(`v${version}`);
 
     // Find the binary asset
-    const binaryAsset = release.data.assets.find(
-      (rel) => rel.name === executable,
-    );
+    const binaryAsset = release.assets.find((rel) => rel.name === executable);
     if (!binaryAsset) {
       throw new Error(
         `Could not find asset "${executable}" for Argo CD v${version}`,
@@ -120,7 +111,7 @@ export default class ArgoCD {
     const assetPath = await tc.downloadTool(binaryAsset.browser_download_url);
 
     // Verify checksum if available
-    const checksumAsset = release.data.assets.find(
+    const checksumAsset = release.assets.find(
       (rel) => rel.name === 'cli_checksums.txt',
     );
     if (checksumAsset) {
@@ -206,12 +197,20 @@ export default class ArgoCD {
     return filtered;
   }
 
-  private static createOctokit(): Octokit {
+  static async getRelease(tag: string): Promise<Release> {
+    const url = `https://api.github.com/repos/argoproj/argo-cd/releases/tags/${tag}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+    };
     // If hitting GitHub API rate limit, add `GITHUB_TOKEN` to raise limit
-    const options = process.env.GITHUB_TOKEN
-      ? {authStrategy: createActionAuth}
-      : {};
-    return new Octokit(options);
+    if (process.env.GITHUB_TOKEN) {
+      headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    }
+    const response = await fetch(url, {headers});
+    if (!response.ok) {
+      throw new Error(`GitHub API request failed: ${response.status} ${url}`);
+    }
+    return (await response.json()) as Release;
   }
 
   async call(args: string[], options?: exec.ExecOptions): Promise<number> {
