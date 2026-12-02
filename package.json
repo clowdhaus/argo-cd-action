@@ -24,23 +24,19 @@
     "all": "npm run lint && npm run test && npm run compile",
     "test": "vitest run",
     "compile": "esbuild src/index.ts --bundle --platform=node --target=node24 --minify --outfile=dist/index.js",
-    "lint": "eslint . --quiet --fix"
+    "lint": "biome check --write"
   },
   "dependencies": {
     "@actions/core": "^3.0.1",
     "@actions/exec": "^3.0.0",
     "@actions/tool-cache": "^4.0.0",
-    "@octokit/auth-action": "^6.0.3",
-    "@octokit/rest": "^22.0.1",
     "string-argv": "^0.4.0"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
+    "@biomejs/biome": "^2.6.9",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }

@@ -1,5 +1,5 @@
-import {createHash} from 'crypto';
-import {describe, expect, it} from 'vitest';
+import {createHash} from 'node:crypto';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import ArgoCD from '../src/argo-cd';
 
 describe('validateVersion', () => {
@@ -119,7 +119,8 @@ describe('filterEnv', () => {
       GITHUB_TOKEN: 'ghp_secret',
       ACTIONS_RUNTIME_TOKEN: 'runtime-secret',
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'oidc-secret',
-      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://token.actions.githubusercontent.com',
+      ACTIONS_ID_TOKEN_REQUEST_URL:
+        'https://token.actions.githubusercontent.com',
     };
     const filtered = ArgoCD.filterEnv(env);
     expect(filtered).toEqual({PATH: '/usr/bin', HOME: '/home/user'});
@@ -151,5 +152,44 @@ describe('filterEnv', () => {
 
   it('returns empty object for empty input', () => {
     expect(ArgoCD.filterEnv({})).toEqual({});
+  });
+});
+
+describe('getRelease', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const url =
+    'https://api.github.com/repos/argoproj/argo-cd/releases/tags/v3.3.2';
+
+  it('sends the bearer token only when GITHUB_TOKEN is set', async () => {
+    const assets = [{name: 'argocd', browser_download_url: 'https://x/y'}];
+    const fetchMock = vi.fn(async () => Response.json({assets}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    vi.stubEnv('GITHUB_TOKEN', '');
+    expect(await ArgoCD.getRelease('v3.3.2')).toEqual({assets});
+    expect(fetchMock).toHaveBeenLastCalledWith(url, {
+      headers: {Accept: 'application/vnd.github+json'},
+    });
+
+    vi.stubEnv('GITHUB_TOKEN', 'tok');
+    await ArgoCD.getRelease('v3.3.2');
+    expect(fetchMock).toHaveBeenLastCalledWith(url, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: 'Bearer tok',
+      },
+    });
+  });
+
+  it('throws naming status and URL on non-2xx', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('nope', {status: 404})),
+    );
+    await expect(ArgoCD.getRelease('v3.3.2')).rejects.toThrow(`404 ${url}`);
   });
 });
